@@ -201,8 +201,11 @@ turnip_notices() {
     (cd "$B" && echo "$files" | xargs grep -h -o -E 'SPDX-License-Identifier: *[A-Za-z0-9.+ ()-]+' 2>/dev/null) |
         sed -E 's/SPDX-License-Identifier: *//; s/[[:space:]]+$//' | sort | uniq -c | sort -rn
     echo
-    for text in MIT Apache-2.0 GPL-2.0-only exceptions/Linux-syscall-note; do
-        [ -f "$L/$text" ] || continue
+    for text in MIT Apache-2.0 GPL-2.0-only exceptions/Linux-Syscall-Note; do
+        if [ ! -f "$L/$text" ]; then
+            echo "turnip_notices: Mesa has no $L/$text" >&2
+            exit 1
+        fi
         echo "-- $text"; cat "$L/$text"; echo
     done
     echo "-- The terms of the sources that name no license but carry their own:"

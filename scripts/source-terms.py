@@ -2,9 +2,10 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 
 """The terms of the sources named on standard input, one path a line, that name no license
-(no SPDX identifier) but carry their own: the comment their first copyright line is in, without
-the copyright lines themselves (scripts/build-gpu.sh lists those), each distinct text once, under
-the first source that carries it. For Turnip's notices (build-gpu.sh, turnip_notices)."""
+(no SPDX identifier) but carry their own: the comment their first copyright line is in, from that
+line on, its copyright notices whole (a notice wrapped over lines too), each distinct text of
+terms once (the notices aside), under the first source that carries it. For Turnip's notices
+(build-gpu.sh, turnip_notices)."""
 
 import re
 import sys
@@ -17,7 +18,8 @@ TERMS = re.compile(r'(?i)permission|redistribution|licen[cs]e')
 
 
 def terms(text):
-    """The terms of `text`, a source's start, or None where it names a license or has none."""
+    """The comment of `text`'s (a source's start) terms and what tells them apart, or None where
+    it names a license or has none."""
     if 'SPDX-License-Identifier' in text:
         return None
     m = re.search(r'(?im)^.*copyright', text)
@@ -33,8 +35,17 @@ def terms(text):
         lines.append(MARKER.sub('', re.sub(r'\s*\*+/\s*$', '', line)).rstrip())
         if in_block and '*/' in line:
             break
-    body = '\n'.join(l for l in lines if not HOLDER.match(l)).strip('\n')
-    return body if TERMS.search(body) else None
+    # The terms without the notices, a notice's lines up to the next blank one: what tells
+    # two sources' terms apart.
+    rest, notice = [], False
+    for line in lines:
+        notice = bool(HOLDER.match(line)) or (notice and bool(line.strip()))
+        if not notice:
+            rest.append(line)
+    rest = '\n'.join(rest)
+    if not TERMS.search(rest):
+        return None
+    return '\n'.join(lines).strip('\n'), ' '.join(rest.split()).lower()
 
 
 def main():
@@ -44,11 +55,11 @@ def main():
             continue
         try:
             with open(path, encoding='utf-8', errors='replace') as f:
-                body = terms(f.read(40000))
+                found = terms(f.read(40000))
         except OSError:
             continue
-        if body:
-            seen.setdefault(' '.join(body.split()).lower(), [body, []])[1].append(path)
+        if found:
+            seen.setdefault(found[1], [found[0], []])[1].append(path)
     for body, paths in seen.values():
         more = ' and %d more' % (len(paths) - 1) if len(paths) > 1 else ''
         print('--- %s%s' % (re.sub(r'^.*?/mesa/', '', paths[0]), more))

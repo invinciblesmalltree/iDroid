@@ -52,6 +52,11 @@ while read -r name url rev; do
         fi
         continue
     fi
+    # Submodules an earlier run left out (their fetch failed after the parent's): fetched now; at
+    # their commits already, nothing is fetched.
+    if [ "$(git -C "$dir" rev-parse HEAD)" = "$rev" ] && [ -f "$dir/.gitmodules" ]; then
+        git -C "$dir" submodule update -q --init --depth 1 || status=1
+    fi
     if [ "$(git -C "$dir" rev-parse HEAD)" != "$rev" ]; then
         echo "$name: $dir is at $(git -C "$dir" rev-parse --short HEAD), the patch is against ${rev:0:7}"
         status=1
