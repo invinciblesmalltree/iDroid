@@ -146,27 +146,20 @@ final class Gpu {
     }
 
     /**
-     * The host's options for a driver: none for the device's own; for Turnip, --driver, and on
-     * the Adreno 740 (Snapdragon 8 Gen 2) Turnip's TP_UBWC_FLAG_HINT on. Every driver on the
-     * device must set that hint alike, or what one writes compressed (UBWC) the other reads as
-     * diamond-shaped black dots, worst while SurfaceFlinger composites another app's window over
-     * this one on the GPU; Mesa leaves it off for the A740, the system drivers of recent firmware
-     * set it (Xiaomi 13 Ultra on HyperOS, Android 16: V@0676). gpu-host.args, after these, can
-     * turn it off again (--env FD_DEV_FEATURES=enable_tp_ubwc_flag_hint=0).
+     * The host's options for a driver: none for the device's own; for Turnip, --driver, and
+     * Turnip's buffers uncompressed (TU_DEBUG=noubwc). What Turnip writes UBWC-compressed the
+     * system's driver reads right only where both set TP_UBWC_FLAG_HINT alike, which the app
+     * cannot read: where they differ (Mesa leaves it off for the Adreno 740, the system drivers of
+     * recent firmware set it) SurfaceFlinger shows diamond-shaped black dots, worst while it
+     * composites another app's window over this one on the GPU. Uncompressed, nothing depends on
+     * the hint. gpu-host.args, after these, can turn compression back on where the firmware's
+     * hint is known (docs/gpu/adreno-740-turnip.md).
      */
     private static List<String> driver(Context c, boolean turnip) {
         List<String> o = new ArrayList<>();
         if (!turnip) return o;
-        if (adreno740()) Collections.addAll(o, "--env", "FD_DEV_FEATURES=enable_tp_ubwc_flag_hint=1");
-        Collections.addAll(o, "--driver", c.getApplicationInfo().nativeLibraryDir);
+        Collections.addAll(o, "--env", "TU_DEBUG=noubwc", "--driver", c.getApplicationInfo().nativeLibraryDir);
         return o;
-    }
-
-    /** Snapdragon 8 Gen 2, whose GPU is the Adreno 740 (Build.SOC_MODEL, Android 12 on). */
-    private static boolean adreno740() {
-        if (android.os.Build.VERSION.SDK_INT < 31) return false;
-        String soc = android.os.Build.SOC_MODEL;
-        return soc != null && (soc.startsWith("SM8550") || soc.startsWith("QCS8550"));
     }
 
     private static void remember(File home, boolean turnip) {

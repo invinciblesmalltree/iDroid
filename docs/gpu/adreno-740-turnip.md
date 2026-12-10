@@ -58,18 +58,26 @@ on the GPU with the system's driver. Three runs on the test phone, each a new bo
 `TPL1_DBG_ECO_CNTL1.TP_UBWC_FLAG_HINT` has to be the same in every driver on the device, or what one
 writes compressed the other reads wrong (`freedreno_dev_info.h`). Mesa leaves it off for the A740,
 as the first system drivers had it; the system driver of recent firmware sets it (Samsung's One UI
-builds of Turnip turn it on for the same reason). It cannot be read from the app, so the app turns
-it on for the Snapdragon 8 Gen 2 (`Build.SOC_MODEL` `SM8550`), and `files/gpu-host.args`, which comes
-after, can turn it off again for a firmware whose system driver leaves it off:
+builds of Turnip turn it on for the same reason). Which one a firmware has cannot be read from the
+app, so the app has Turnip leave its buffers uncompressed (`TU_DEBUG=noubwc`, run E2): no dots on
+any firmware, at some cost in bandwidth.
+
+Where the firmware's system driver is known to set the hint, `files/gpu-host.args` (which comes
+after the app's options) can turn compression back on with the hint, as run E3 did on the test
+phone:
 
 ```
+-v
 --env
-FD_DEV_FEATURES=enable_tp_ubwc_flag_hint=0
+TU_DEBUG=
+--env
+FD_DEV_FEATURES=enable_tp_ubwc_flag_hint=1
 ```
 
 ## Tested
 
 On the test phone above, with the package's Turnip (Mesa `fe24cba`, `scripts/build-gpu.sh driver`):
 the probe takes the device, iOS boots to the Home Screen with backboardd and SpringBoard on the GPU,
-70 to 100 frames a second while scrolling at the phone's 120 Hz, no frame dropped, no taken-back
-image, no `refused`, `abort` or lost device in `gpu-host.log`.
+no frame dropped, no taken-back image, no `refused`, `abort` or lost device in `gpu-host.log`; up to
+87 frames a second while scrolling at the phone's 120 Hz uncompressed (E2), 70 to 101 with the hint
+(E3).
