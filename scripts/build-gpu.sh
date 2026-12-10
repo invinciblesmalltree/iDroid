@@ -24,7 +24,9 @@
 #           build/gpu/driver, which build-apk.sh packs beside the host. Needs Meson, Python's mako,
 #           packaging and pyyaml, flex, bison, glslangValidator and a compiler for this machine
 #           (Mesa builds tools of its own with it), and CMake. TURNIP=FILE takes a
-#           libvulkan_freedreno.so built elsewhere.
+#           libvulkan_freedreno.so built elsewhere, with TURNIP_NOTICES=FILE, its notices (the
+#           Mesa it was built from, and the copyright notices and terms of what is built into
+#           it), which LICENSES.txt carries in place of those this build collects.
 set -eu
 . "$(dirname "$0")/../gpu/env.sh"
 DIST=$GPU_OUT/dist
@@ -158,14 +160,23 @@ build_driver() {
         -landroid -ldl -llog -static-libstdc++
     "$NDK_BIN/llvm-strip" -o "$D/libidroid_vulkan.so" "$A/libidroid_vulkan.so"
     if [ -n "${TURNIP:-}" ]; then
+        if [ ! -s "${TURNIP_NOTICES:-}" ]; then
+            echo "TURNIP=$TURNIP needs TURNIP_NOTICES=FILE: its Mesa, and the copyright notices and terms of what is built into it" >&2
+            exit 1
+        fi
         cp "$TURNIP" "$D/libvulkan_freedreno.so"
     else
         build_turnip "$D"
     fi
     {
-        echo "== Mesa $(cat "$GPU_SRC/mesa/VERSION" 2>/dev/null) (Turnip, libvulkan_freedreno.so)"
-        cat "$GPU_SRC/mesa/docs/license.rst"; echo
-        if [ -z "${TURNIP:-}" ]; then turnip_notices; fi
+        if [ -n "${TURNIP:-}" ]; then
+            echo "== Turnip (libvulkan_freedreno.so), built elsewhere"
+            cat "$TURNIP_NOTICES"; echo
+        else
+            echo "== Mesa $(cat "$GPU_SRC/mesa/VERSION" 2>/dev/null) (Turnip, libvulkan_freedreno.so)"
+            cat "$GPU_SRC/mesa/docs/license.rst"; echo
+            turnip_notices
+        fi
         echo "== libadrenotools"; cat "$GPU_SRC/libadrenotools/LICENSE"; echo
         echo "== linkernsbypass (libadrenotools)"; cat "$GPU_SRC/libadrenotools/lib/linkernsbypass/LICENSE"; echo
     } > "$D/LICENSES.txt"
@@ -175,7 +186,9 @@ build_driver() {
 # The copyright notices of every source and header built into Turnip (each object's, as `ninja -t
 # deps` lists them), the licenses they name (SPDX) and those licenses' texts, out of Mesa's
 # licenses/ (MIT for most; Apache-2.0 for a few, some of them MIT as well; GPL-2.0 with the Linux
-# syscall note for a kernel interface header, which the note keeps out of the program it is used in).
+# syscall note for a kernel interface header, which the note keeps out of the program it is used
+# in), and the terms of those that name none but carry their own (scripts/source-terms.py: MIT's
+# variants, and BSD's for xxHash and Berkeley SoftFloat).
 turnip_notices() {
     local B=$GPU_OUT/mesa/build L=$GPU_SRC/mesa/licenses
     local files
@@ -192,6 +205,8 @@ turnip_notices() {
         [ -f "$L/$text" ] || continue
         echo "-- $text"; cat "$L/$text"; echo
     done
+    echo "-- The terms of the sources that name no license but carry their own:"
+    (cd "$B" && echo "$files" | python3 "$REPO/scripts/source-terms.py")
 }
 
 # Turnip, Mesa's Vulkan driver for the Adreno, as an Android HAL module (what the system's loader

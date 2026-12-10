@@ -78,7 +78,9 @@ the Adreno 740's case ([docs/gpu/adreno-740-turnip.md](../docs/gpu/adreno-740-tu
 `files/gpu-driver` keeps which driver the last host took a device with, tried first at
 the next boot while the package and the system are the same (an update of either tries the
 device's own driver first again). The `driver` part needs Meson, Python's mako, packaging and pyyaml, flex,
-bison, glslangValidator and CMake; `TURNIP=FILE` takes a `libvulkan_freedreno.so` built elsewhere.
+bison, glslangValidator and CMake; `TURNIP=FILE` takes a `libvulkan_freedreno.so` built elsewhere,
+with `TURNIP_NOTICES=FILE`, its notices (its Mesa, and the copyright notices and terms of what is
+built into it).
 
 Where the host does not start (no GPU the library takes, a package built without
 `build/gpu`), the app boots iOS on the CPU as before. An empty file `no-gpu` in the

@@ -80,13 +80,15 @@ final class Gpu {
                 long from = log.length();
                 Process p = launch(cmd, dir, log);
                 // It listens once it has its device: a moment where there is one.
-                if (listens(p, log, from)) {
+                if (listens(p, log, from, SOCKET)) {
                     Log.i(TAG, "the GPU's host is up (" + (turnip ? "Turnip" : "the device's driver") + ")");
                     remember(c, home, turnip);
                     return options(c);
                 }
-                end(p);
+                boolean ended = end(p);
                 Log.w(TAG, "the GPU's host did not start with " + (turnip ? "Turnip" : "the device's driver"));
+                // One that has not ended may still hold the socket: no other is tried.
+                if (!ended) break;
             }
             Log.w(TAG, "no GPU's host (files/gpu-host.log): drawing on the CPU");
         } catch (IOException | InterruptedException e) {
@@ -118,12 +120,13 @@ final class Gpu {
                 Collections.addAll(cmd, "-v", SOCKET + "-probe");
                 long from = log.length();
                 Process p = launch(cmd, dir, log);
-                boolean up = listens(p, log, from);
-                end(p);
+                boolean up = listens(p, log, from, SOCKET + "-probe");
+                boolean ended = end(p);
                 if (up) {
                     remember(c, home, turnip);
                     return Probe.YES;
                 }
+                if (!ended) break;
             }
             Log.w(TAG, "the GPU's host did not start (files/gpu-probe.log)");
         } catch (IOException | InterruptedException e) {
@@ -192,14 +195,15 @@ final class Gpu {
     /**
      * Ends a host that did not take the device, and waits for it, so that its socket is free for
      * the next: SIGTERM first, which ends a host that has not started at once (gpu-host.cpp,
-     * exit_on_sigterm), then SIGKILL after 3 s.
+     * exit_on_sigterm), then SIGKILL after 3 s, waited for 3 s more. False where it has not ended
+     * then (inside a call to the GPU's driver, which a SIGKILL waits for): its socket may still be
+     * taken, and the caller tries no other host, so that iOS boots on the CPU without waiting.
      */
-    private static void end(Process p) throws InterruptedException {
+    private static boolean end(Process p) throws InterruptedException {
         p.destroy();
-        if (!p.waitFor(3, java.util.concurrent.TimeUnit.SECONDS)) {
-            p.destroyForcibly();
-            p.waitFor();
-        }
+        if (p.waitFor(3, java.util.concurrent.TimeUnit.SECONDS)) return true;
+        p.destroyForcibly();
+        return p.waitFor(3, java.util.concurrent.TimeUnit.SECONDS);
     }
 
     /** The host started in `dir`, its output added to `log`, its caches (compiled pipelines) under HOME. */
@@ -214,16 +218,22 @@ final class Gpu {
     }
 
     /**
-     * Whether the host listens within 15 s: once it has its device. A host that ends, or a
-     * driver the library refuses (which it says, and then ends), is no. `from`: the log's length
-     * before the host started, so that only its own output counts, however fast it comes.
+     * Whether the host listens on `socket` within 15 s, once it has its device, and is still
+     * running then. A host that ends, even after saying it listens, or a driver the library
+     * refuses (which it says, and then ends), is no. `from`: the log's length before the host
+     * started, so that only its own output counts, however fast it comes.
      */
-    private static boolean listens(Process p, File log, long from) throws InterruptedException {
-        for (int i = 0; i < 150 && p.isAlive(); i++) {
-            if (says(log, from, "listening on")) return true;
+    private static boolean listens(Process p, File log, long from, String socket)
+            throws InterruptedException {
+        String ready = "gpu-host: listening on " + socket + "\n";
+        for (int i = 0; i < 150; i++) {
+            // Its line first, then whether it runs: a host that ends after the line is no.
+            boolean said = says(log, from, ready);
+            if (!p.isAlive()) return false;
+            if (said) return true;
             Thread.sleep(100);
         }
-        return says(log, from, "listening on");
+        return false;
     }
 
     /** What scripts/boot-gpu.sh gives ikernel, and why, is said there. */
