@@ -76,8 +76,8 @@ hooks and `libidroid_vulkan.so`, which `build-apk.sh` packs as native libraries)
 is started again with `--driver` on the package's library directory, and Turnip draws:
 the Adreno 740's case ([docs/gpu/adreno-740-turnip.md](../docs/gpu/adreno-740-turnip.md)).
 `files/gpu-driver` keeps which driver the last host took a device with, tried first at
-the next boot. The `driver` part needs Meson, Python's mako and pyyaml, flex, bison,
-glslangValidator and CMake; `TURNIP=FILE` takes a `libvulkan_freedreno.so` built elsewhere.
+the next boot. The `driver` part needs Meson, Python's mako, packaging and pyyaml, flex,
+bison, glslangValidator and CMake; `TURNIP=FILE` takes a `libvulkan_freedreno.so` built elsewhere.
 
 Where the host does not start (no GPU the library takes, a package built without
 `build/gpu`), the app boots iOS on the CPU as before. An empty file `no-gpu` in the

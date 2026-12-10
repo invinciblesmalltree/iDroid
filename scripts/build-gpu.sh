@@ -21,10 +21,10 @@
 #   driver  what gpu-host --driver takes, where the device's own driver is below metal2vulkan's
 #           floor (Qualcomm's for the Adreno 740: no shaderInt64): Mesa's Turnip built for Android
 #           on KGSL, libidroid_vulkan.so (gpu/host/vulkan_shim.c) and libadrenotools' hooks, in
-#           build/gpu/driver, which build-apk.sh packs beside the host. Needs Meson, Python's mako
-#           and pyyaml, flex, bison, glslangValidator and a compiler for this machine (Mesa builds
-#           tools of its own with it), and CMake. TURNIP=FILE takes a libvulkan_freedreno.so built
-#           elsewhere.
+#           build/gpu/driver, which build-apk.sh packs beside the host. Needs Meson, Python's mako,
+#           packaging and pyyaml, flex, bison, glslangValidator and a compiler for this machine
+#           (Mesa builds tools of its own with it), and CMake. TURNIP=FILE takes a
+#           libvulkan_freedreno.so built elsewhere.
 set -eu
 . "$(dirname "$0")/../gpu/env.sh"
 DIST=$GPU_OUT/dist
@@ -126,13 +126,25 @@ build_record() {
     echo "built $H/bin/record-device"
 }
 
+# Runs a command with its output in a log of its own, and that log's end on the terminal where it
+# fails: a CI run shows why, the log keeps the rest.
+logged() {
+    local log=$1
+    shift
+    "$@" > "$log" 2>&1 || {
+        tail -n 60 "$log"
+        echo "build-gpu.sh: failed: $1 (the whole output: $log)" >&2
+        return 1
+    }
+}
+
 build_driver() {
     local D=$GPU_OUT/driver A=$GPU_OUT/adrenotools
     mkdir -p "$D"
-    cmake -S "$GPU_SRC/libadrenotools" -B "$A" -G Ninja -DCMAKE_BUILD_TYPE=Release \
+    logged "$A-cmake.log" cmake -S "$GPU_SRC/libadrenotools" -B "$A" -G Ninja -DCMAKE_BUILD_TYPE=Release \
         -DCMAKE_TOOLCHAIN_FILE="$NDK/build/cmake/android.toolchain.cmake" \
-        -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-29 > "$A.log"
-    ninja -C "$A" >> "$A.log"
+        -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-29
+    logged "$A-ninja.log" ninja -C "$A"
     for hook in main_hook hook_impl file_redirect_hook gsl_alloc_hook; do
         "$NDK_BIN/llvm-strip" -o "$D/lib$hook.so" "$A/src/hook/lib$hook.so"
     done
@@ -181,11 +193,12 @@ cpu = 'armv8'
 endian = 'little'
 CROSS
     [ -f "$M/build/build.ninja" ] || rm -rf "$M/build"
-    [ -d "$M/build" ] || meson setup "$M/build" "$GPU_SRC/mesa" --cross-file "$M/cross.txt" \
-        -Dbuildtype=release -Db_ndebug=true -Dplatforms=android -Dplatform-sdk-version=33 \
-        -Dandroid-stub=true -Dandroid-libbacktrace=disabled -Dgallium-drivers= -Dvideo-codecs= \
-        -Dvulkan-drivers=freedreno -Dfreedreno-kmds=kgsl -Degl=disabled -Dzstd=disabled > "$M/setup.log"
-    ninja -C "$M/build" src/freedreno/vulkan/libvulkan_freedreno.so
+    [ -d "$M/build" ] || logged "$M/setup.log" meson setup "$M/build" "$GPU_SRC/mesa" \
+        --cross-file "$M/cross.txt" -Dbuildtype=release -Db_ndebug=true -Dplatforms=android \
+        -Dplatform-sdk-version=33 -Dandroid-stub=true -Dandroid-libbacktrace=disabled \
+        -Dgallium-drivers= -Dvideo-codecs= -Dvulkan-drivers=freedreno -Dfreedreno-kmds=kgsl \
+        -Degl=disabled -Dzstd=disabled
+    logged "$M/ninja.log" ninja -C "$M/build" src/freedreno/vulkan/libvulkan_freedreno.so
     "$NDK_BIN/llvm-strip" -o "$1/libvulkan_freedreno.so" "$M/build/src/freedreno/vulkan/libvulkan_freedreno.so"
 }
 

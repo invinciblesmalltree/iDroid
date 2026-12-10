@@ -114,7 +114,7 @@ jobs:
         if: steps.driver.outputs.cache-hit != 'true'
         run: |
           brew install meson bison flex glslang
-          python3 -m pip install --user --break-system-packages mako pyyaml
+          python3 -m pip install --user --break-system-packages mako packaging pyyaml
           PATH="$(brew --prefix bison)/bin:$(brew --prefix flex)/bin:$PATH" scripts/build-gpu.sh driver
 
       - name: Signing key
