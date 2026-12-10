@@ -18,6 +18,13 @@
 #           ../lib, and beside the host, where an app's package has it).
 #   record  record-device (gpu/record), which writes the record of a device's answers that
 #           ikernel --gpu-record reads: build/gpu/host/bin/record-device.
+#   driver  what gpu-host --driver takes, where the device's own driver is below metal2vulkan's
+#           floor (Qualcomm's for the Adreno 740: no shaderInt64): Mesa's Turnip built for Android
+#           on KGSL, libidroid_vulkan.so (gpu/host/vulkan_shim.c) and libadrenotools' hooks, in
+#           build/gpu/driver, which build-apk.sh packs beside the host. Needs Meson, Python's mako
+#           and pyyaml, flex, bison, glslangValidator and a compiler for this machine (Mesa builds
+#           tools of its own with it), and CMake. TURNIP=FILE takes a libvulkan_freedreno.so built
+#           elsewhere.
 set -eu
 . "$(dirname "$0")/../gpu/env.sh"
 DIST=$GPU_OUT/dist
@@ -119,6 +126,69 @@ build_record() {
     echo "built $H/bin/record-device"
 }
 
+build_driver() {
+    local D=$GPU_OUT/driver A=$GPU_OUT/adrenotools
+    mkdir -p "$D"
+    cmake -S "$GPU_SRC/libadrenotools" -B "$A" -G Ninja -DCMAKE_BUILD_TYPE=Release \
+        -DCMAKE_TOOLCHAIN_FILE="$NDK/build/cmake/android.toolchain.cmake" \
+        -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-29 > "$A.log"
+    ninja -C "$A" >> "$A.log"
+    for hook in main_hook hook_impl file_redirect_hook gsl_alloc_hook; do
+        "$NDK_BIN/llvm-strip" -o "$D/lib$hook.so" "$A/src/hook/lib$hook.so"
+    done
+    # The shim, its one symbol exported (the C++ runtime it links stays its own), named
+    # libvulkan.so.1: gpu-host.cpp (use_driver) says why.
+    "$CC_aarch64_linux_android" -std=c11 -O2 -Wall -Wextra -Werror -fPIC \
+        -I "$GPU_SRC/libadrenotools/include" -c "$REPO/gpu/host/vulkan_shim.c" -o "$A/vulkan_shim.o"
+    "$CXX_aarch64_linux_android" -shared -o "$A/libidroid_vulkan.so" "$A/vulkan_shim.o" \
+        -Wl,-soname,libvulkan.so.1 -Wl,--version-script,"$REPO/gpu/host/vulkan_shim.map" \
+        -Wl,--exclude-libs,ALL "$A/libadrenotools.a" "$A/lib/linkernsbypass/liblinkernsbypass.a" \
+        -landroid -ldl -llog -static-libstdc++
+    "$NDK_BIN/llvm-strip" -o "$D/libidroid_vulkan.so" "$A/libidroid_vulkan.so"
+    if [ -n "${TURNIP:-}" ]; then
+        cp "$TURNIP" "$D/libvulkan_freedreno.so"
+    else
+        build_turnip "$D"
+    fi
+    {
+        echo "== Mesa (Turnip, libvulkan_freedreno.so)"; cat "$GPU_SRC/mesa/docs/license.rst"; echo
+        echo "== libadrenotools"; cat "$GPU_SRC/libadrenotools/LICENSE"; echo
+        echo "== linkernsbypass (libadrenotools)"; cat "$GPU_SRC/libadrenotools/lib/linkernsbypass/LICENSE"; echo
+    } > "$D/LICENSES.txt"
+    echo "built $D"
+}
+
+# Turnip, Mesa's Vulkan driver for the Adreno, as an Android HAL module (what the system's loader
+# loads, here through libadrenotools) on KGSL, Qualcomm's kernel driver, the one Android
+# kernels have.
+build_turnip() {
+    local M=$GPU_OUT/mesa
+    mkdir -p "$M"
+    cat > "$M/cross.txt" <<CROSS
+[binaries]
+ar = '$NDK_BIN/llvm-ar'
+c = ['$NDK_BIN/aarch64-linux-android33-clang']
+cpp = ['$NDK_BIN/aarch64-linux-android33-clang++', '-fno-exceptions', '-fno-unwind-tables', '-fno-asynchronous-unwind-tables', '--start-no-unused-arguments', '-static-libstdc++', '--end-no-unused-arguments']
+c_ld = '$NDK_BIN/ld.lld'
+cpp_ld = '$NDK_BIN/ld.lld'
+strip = '$NDK_BIN/llvm-strip'
+pkg-config = ['env', 'PKG_CONFIG_LIBDIR=$M/no-pkgconfig', 'pkg-config']
+
+[host_machine]
+system = 'android'
+cpu_family = 'aarch64'
+cpu = 'armv8'
+endian = 'little'
+CROSS
+    [ -f "$M/build/build.ninja" ] || rm -rf "$M/build"
+    [ -d "$M/build" ] || meson setup "$M/build" "$GPU_SRC/mesa" --cross-file "$M/cross.txt" \
+        -Dbuildtype=release -Db_ndebug=true -Dplatforms=android -Dplatform-sdk-version=33 \
+        -Dandroid-stub=true -Dandroid-libbacktrace=disabled -Dgallium-drivers= -Dvideo-codecs= \
+        -Dvulkan-drivers=freedreno -Dfreedreno-kmds=kgsl -Degl=disabled -Dzstd=disabled > "$M/setup.log"
+    ninja -C "$M/build" src/freedreno/vulkan/libvulkan_freedreno.so
+    "$NDK_BIN/llvm-strip" -o "$1/libvulkan_freedreno.so" "$M/build/src/freedreno/vulkan/libvulkan_freedreno.so"
+}
+
 [ $# -gt 0 ] || set -- lib bundle host
 for part in "$@"; do
     case "$part" in
@@ -126,6 +196,7 @@ for part in "$@"; do
         bundle) build_bundle ;;
         host) build_host ;;
         record) build_record ;;
-        *) echo "build-gpu.sh: no part '$part' (lib, bundle, host, record)" >&2; exit 2 ;;
+        driver) build_driver ;;
+        *) echo "build-gpu.sh: no part '$part' (lib, bundle, host, record, driver)" >&2; exit 2 ;;
     esac
 done
