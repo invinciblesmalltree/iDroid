@@ -163,11 +163,35 @@ build_driver() {
         build_turnip "$D"
     fi
     {
-        echo "== Mesa (Turnip, libvulkan_freedreno.so)"; cat "$GPU_SRC/mesa/docs/license.rst"; echo
+        echo "== Mesa $(cat "$GPU_SRC/mesa/VERSION" 2>/dev/null) (Turnip, libvulkan_freedreno.so)"
+        cat "$GPU_SRC/mesa/docs/license.rst"; echo
+        if [ -z "${TURNIP:-}" ]; then turnip_notices; fi
         echo "== libadrenotools"; cat "$GPU_SRC/libadrenotools/LICENSE"; echo
         echo "== linkernsbypass (libadrenotools)"; cat "$GPU_SRC/libadrenotools/lib/linkernsbypass/LICENSE"; echo
     } > "$D/LICENSES.txt"
     echo "built $D"
+}
+
+# The copyright notices of every source and header built into Turnip (each object's, as `ninja -t
+# deps` lists them), the licenses they name (SPDX) and those licenses' texts, out of Mesa's
+# licenses/ (MIT for most; Apache-2.0 for a few, some of them MIT as well; GPL-2.0 with the Linux
+# syscall note for a kernel interface header, which the note keeps out of the program it is used in).
+turnip_notices() {
+    local B=$GPU_OUT/mesa/build L=$GPU_SRC/mesa/licenses
+    local files
+    files=$( (cd "$B" && ninja -t deps) | awk '/^    /{print $1}' | sort -u | grep -v -e "^$NDK" -e '^/usr/')
+    echo "-- The copyright notices of the sources built into it:"
+    (cd "$B" && echo "$files" | xargs grep -h -i -E '^[[:space:]/*#;-]*copyright' 2>/dev/null) |
+        sed -E 's/^[[:space:]/*#;-]*//; s/[[:space:]]+$//' | sort -u
+    echo
+    echo "-- The licenses they name:"
+    (cd "$B" && echo "$files" | xargs grep -h -o -E 'SPDX-License-Identifier: *[A-Za-z0-9.+ ()-]+' 2>/dev/null) |
+        sed -E 's/SPDX-License-Identifier: *//; s/[[:space:]]+$//' | sort | uniq -c | sort -rn
+    echo
+    for text in MIT Apache-2.0 GPL-2.0-only exceptions/Linux-syscall-note; do
+        [ -f "$L/$text" ] || continue
+        echo "-- $text"; cat "$L/$text"; echo
+    done
 }
 
 # Turnip, Mesa's Vulkan driver for the Adreno, as an Android HAL module (what the system's loader

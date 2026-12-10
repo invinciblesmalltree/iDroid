@@ -77,14 +77,15 @@ final class Gpu {
                 List<String> flags = Kernel.lines(new File(home, "gpu-host.args"));
                 if (flags.isEmpty()) cmd.add("-v"); else cmd.addAll(flags);
                 Collections.addAll(cmd, "--display", libs + "/libidroidrelay.so", SOCKET);
+                long from = log.length();
                 Process p = launch(cmd, dir, log);
                 // It listens once it has its device: a moment where there is one.
-                if (listens(p, log)) {
+                if (listens(p, log, from)) {
                     Log.i(TAG, "the GPU's host is up (" + (turnip ? "Turnip" : "the device's driver") + ")");
-                    remember(home, turnip);
+                    remember(c, home, turnip);
                     return options(c);
                 }
-                p.destroy();
+                end(p);
                 Log.w(TAG, "the GPU's host did not start with " + (turnip ? "Turnip" : "the device's driver"));
             }
             Log.w(TAG, "no GPU's host (files/gpu-host.log): drawing on the CPU");
@@ -115,11 +116,12 @@ final class Gpu {
                 cmd.add(host.getPath());
                 cmd.addAll(driver(c, turnip));
                 Collections.addAll(cmd, "-v", SOCKET + "-probe");
+                long from = log.length();
                 Process p = launch(cmd, dir, log);
-                boolean up = listens(p, log);
-                p.destroy();
+                boolean up = listens(p, log, from);
+                end(p);
                 if (up) {
-                    remember(home, turnip);
+                    remember(c, home, turnip);
                     return Probe.YES;
                 }
             }
@@ -132,13 +134,16 @@ final class Gpu {
 
     /**
      * The drivers to try, in order: false for the device's own, true for Turnip. Turnip only
-     * where the package carries it; first where the last host that took a device had it
-     * (`home`'s record; none given: the device's own first).
+     * where the package carries it; first where the last host that took a device had it, with
+     * this package and this system (`home`'s record, stamped: an update of either can change
+     * which driver takes the device, the device's own first again then; none given: the device's
+     * own first).
      */
     private static List<Boolean> drivers(Context c, File home) {
         File libs = new File(c.getApplicationInfo().nativeLibraryDir);
         boolean carried = new File(libs, TURNIP).exists() && new File(libs, SHIM).exists();
-        boolean last = carried && home != null && "turnip".equals(String.join("", Kernel.lines(new File(home, DRIVER))));
+        boolean last = carried && home != null
+                && Kernel.lines(new File(home, DRIVER)).equals(java.util.Arrays.asList("turnip", stamp(c)));
         List<Boolean> order = new ArrayList<>();
         order.add(last);
         if (carried) order.add(!last);
@@ -162,12 +167,38 @@ final class Gpu {
         return o;
     }
 
-    private static void remember(File home, boolean turnip) {
+    /** Records the driver that took the device, with this package's and this system's stamp. */
+    private static void remember(Context c, File home, boolean turnip) {
         if (home == null) return;
+        String record = (turnip ? "turnip" : "system") + "\n" + stamp(c) + "\n";
         try (OutputStream out = new FileOutputStream(new File(home, DRIVER))) {
-            out.write((turnip ? "turnip\n" : "system\n").getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            out.write(record.getBytes(java.nio.charset.StandardCharsets.UTF_8));
         } catch (IOException e) {
             Log.w(TAG, "cannot record the GPU's driver", e);
+        }
+    }
+
+    /** This package's install (its last update) and this system's build, the drivers' both. */
+    private static String stamp(Context c) {
+        long installed = 0;
+        try {
+            installed = c.getPackageManager().getPackageInfo(c.getPackageName(), 0).lastUpdateTime;
+        } catch (android.content.pm.PackageManager.NameNotFoundException e) {
+            Log.w(TAG, "no package info", e);
+        }
+        return installed + " " + android.os.Build.FINGERPRINT;
+    }
+
+    /**
+     * Ends a host that did not take the device, and waits for it, so that its socket is free for
+     * the next: SIGTERM first, which ends a host that has not started at once (gpu-host.cpp,
+     * exit_on_sigterm), then SIGKILL after 3 s.
+     */
+    private static void end(Process p) throws InterruptedException {
+        p.destroy();
+        if (!p.waitFor(3, java.util.concurrent.TimeUnit.SECONDS)) {
+            p.destroyForcibly();
+            p.waitFor();
         }
     }
 
@@ -184,15 +215,15 @@ final class Gpu {
 
     /**
      * Whether the host listens within 15 s: once it has its device. A host that ends, or a
-     * driver the library refuses (which it says, and then ends), is no.
+     * driver the library refuses (which it says, and then ends), is no. `from`: the log's length
+     * before the host started, so that only its own output counts, however fast it comes.
      */
-    private static boolean listens(Process p, File log) throws InterruptedException {
-        long start = log.length();
+    private static boolean listens(Process p, File log, long from) throws InterruptedException {
         for (int i = 0; i < 150 && p.isAlive(); i++) {
-            if (says(log, start, "listening on")) return true;
+            if (says(log, from, "listening on")) return true;
             Thread.sleep(100);
         }
-        return says(log, start, "listening on");
+        return says(log, from, "listening on");
     }
 
     /** What scripts/boot-gpu.sh gives ikernel, and why, is said there. */

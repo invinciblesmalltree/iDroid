@@ -40,8 +40,10 @@ through libadrenotools with `DIR/libvulkan_freedreno.so` and hands every call to
 compile helpers, processes of their own that open a device too, have it preloaded (`LD_PRELOAD`).
 No change in reims-vgpu or in the runtime's loading.
 
-The app tries the driver the last host that took a device had first (`files/gpu-driver`), then the
-other: on a device whose own driver is above the floor nothing changes.
+The app tries the driver the last host that took a device had first (`files/gpu-driver`, stamped
+with the package's install and the system's build: after an update of either, the device's own
+first again), then the other, once the first host has ended and freed the socket: on a device
+whose own driver is above the floor nothing changes.
 
 ## TP_UBWC_FLAG_HINT: diamond-shaped black dots
 
