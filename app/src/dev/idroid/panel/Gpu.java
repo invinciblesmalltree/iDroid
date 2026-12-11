@@ -183,8 +183,18 @@ final class Gpu {
     }
 
     /**
-     * The host's options for a driver: none for the device's own; for Turnip, --driver, and
-     * Turnip's buffers uncompressed (TU_DEBUG=noubwc). What Turnip writes UBWC-compressed the
+     * The host's options for a driver: none for the device's own; for Turnip, --driver, the
+     * attachment feedback loop hidden from the library (IDROID_VULKAN_HIDE_EXTENSIONS,
+     * libidroid_vulkan.so), and Turnip's buffers uncompressed (TU_DEBUG=noubwc).
+     *
+     * Without the feedback loop the runtime takes the own-inputs form, whose reads of an
+     * attachment in place are in primitive order (VK_EXT_rasterization_order_attachment_access,
+     * which Turnip has): there the translator blends in the shader what Vulkan's blend cannot give
+     * of an extended-range attachment, such as Core Animation's multiply into Safari's
+     * RGB10A8_2P_XR10 tiles, which the feedback loop's form refuses (WebKit.GPU then aborts and
+     * pages stay white). The two forms draw the Home Screen as fast as each other.
+     *
+     * What Turnip writes UBWC-compressed the
      * system's driver reads right only where both set TP_UBWC_FLAG_HINT alike, which the app
      * cannot read: where they differ (Mesa leaves it off for the Adreno 740, the system drivers of
      * recent firmware set it) SurfaceFlinger shows diamond-shaped black dots, worst while it
@@ -195,7 +205,9 @@ final class Gpu {
     private static List<String> driver(Context c, boolean turnip) {
         List<String> o = new ArrayList<>();
         if (!turnip) return o;
-        Collections.addAll(o, "--env", "TU_DEBUG=noubwc", "--driver", c.getApplicationInfo().nativeLibraryDir);
+        Collections.addAll(o, "--env", "TU_DEBUG=noubwc",
+                "--env", "IDROID_VULKAN_HIDE_EXTENSIONS=VK_EXT_attachment_feedback_loop_layout",
+                "--driver", c.getApplicationInfo().nativeLibraryDir);
         return o;
     }
 

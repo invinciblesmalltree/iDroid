@@ -45,6 +45,32 @@ with the package's install and the system's build: after an update of either, th
 first again), then the other, once the first host has ended and freed the socket: on a device
 whose own driver is above the floor nothing changes.
 
+## The own-inputs form
+
+Turnip has `VK_EXT_attachment_feedback_loop_layout`, so the runtime would read attachments in place
+through the feedback loop: a sampled view of the attachment, ordered between draws alone. Safari's
+WebKit.GPU draws its wide-colour tiles into `RGB10A8_2P_XR10` with Core Animation's
+`fixed_frag_lph_cph` under a multiply (source factor `DestinationColor`), which no Vulkan blend of
+the image's codes gives; the translator blends it in the shader only over an ordered read of an
+input attachment (#152), and refuses it on the feedback loop's form. WebKit.GPU then aborts ("Metal
+failed to build render pipeline") and every page stays white.
+
+So the app hides the extension from the library (`IDROID_VULKAN_HIDE_EXTENSIONS`, which
+`libidroid_vulkan.so` reads: `vkEnumerateDeviceExtensionProperties` leaves it out, and the host's
+log says so once). The runtime then takes the own-inputs form, as on a device without the feedback
+loop: render pass objects whose subpasses read their colours as input attachments, in primitive
+order with `VK_EXT_rasterization_order_attachment_access`, which Turnip has too. A
+`gpu-host.args` line `IDROID_VULKAN_HIDE_EXTENSIONS=` (after an `--env`) hides nothing.
+
+On the test phone, the Home Screen swiped back and forth (frames a second, three rounds of nine
+swipes after the boot settled, UBWC on with the hint; the big cores' `scaling_max_freq` was about
+40 % of their top clock through the runs, so the numbers compare the forms, not the phone):
+
+| Form | Round 1 | Round 2 | Round 3 |
+| --- | --- | --- | --- |
+| Feedback loop | 50 | 31 | 44 |
+| Own inputs | 52 | 28 | 30 |
+
 ## Built without Mesa's Android extension filter
 
 Mesa built for Android only advertises the KHR extensions that the Android release it targets
